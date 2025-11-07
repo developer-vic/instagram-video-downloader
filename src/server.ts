@@ -66,26 +66,30 @@ async function runYtDlpJson(instagramUrl: string): Promise<any> {
 async function extractWithYtdlp(instagramUrl: string) {
 	const info = await runYtDlpJson(instagramUrl)
 	const formats = Array.isArray(info.formats) ? info.formats : []
-	let best: any | null = null
-	for (const f of formats) {
-		if (f.vcodec && f.vcodec !== 'none' && (f.ext === 'mp4' || f.ext === 'webm')) {
-			if (!best || (f.height || 0) > (best.height || 0)) best = f
-		}
-	}
+	const withAudio = formats.filter(
+		(f) => f.vcodec && f.vcodec !== 'none' && f.acodec && f.acodec !== 'none'
+	)
+	const progressive = withAudio.filter((f) => f.ext === 'mp4' || f.ext === 'webm')
+	const sorted = (progressive.length ? progressive : withAudio).sort((a, b) => {
+		const heightDiff = (b.height || 0) - (a.height || 0)
+		if (heightDiff !== 0) return heightDiff
+		return (b.tbr || 0) - (a.tbr || 0)
+	})
+	let best: any | null = sorted[0] || null
 	if (!best) {
-		for (const f of formats) {
-			if (f.vcodec && f.vcodec !== 'none') { best = f; break }
-		}
+		const fallback = formats.find((f) => f.vcodec && f.vcodec !== 'none')
+		if (fallback) best = fallback
 	}
-	if (!best || !best.url) return null
+	const directUrl = typeof info.url === 'string' && info.url.startsWith('http') ? info.url : best?.url
+	if (!directUrl) return null
 
 	return {
-		video_url: best.url as string,
+		video_url: directUrl,
 		title: info.title || '',
 		duration: info.duration || 0,
 		uploader: info.uploader || '',
-		width: best.width || 0,
-		height: best.height || 0,
+		width: best?.width || info.width || 0,
+		height: best?.height || info.height || 0,
 		thumbnail: info.thumbnail || '',
 		like_count: info.like_count || 0,
 		view_count: info.view_count || 0,
