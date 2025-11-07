@@ -4,6 +4,8 @@ A TypeScript Express API that resolves Instagram video URLs and streams the vide
 
 ### Features
 - ✅ **Reliable extraction** using yt-dlp (works without login for public posts)
+- ✅ **Audio preserved** by selecting progressive formats with sound tracks
+- ✅ **Modern web UI** to paste a link, preview, and download instantly
 - ✅ **Rich metadata** including title, duration, uploader, dimensions, likes
 - ✅ **Direct video streaming** - sends video file back to client
 - ✅ **CORS enabled** for web applications
@@ -41,7 +43,16 @@ npm run dev
 # Or build and run
 npm run build
 npm start
+
+# Visit the built-in UI
+open http://127.0.0.1:4000/
 ```
+
+### Using the Web UI
+- Start the API (`npm run dev` for TypeScript or `npm start` after `npm run build`).
+- Open `http://127.0.0.1:4000/` in your browser.
+- Paste an Instagram reel/video URL and click **Fetch**.
+- The video (with audio) will appear in the embedded player; use the **Download** button for a direct file download streamed by the server.
 
 ### API Endpoints
 
@@ -84,6 +95,12 @@ curl -L -X POST http://127.0.0.1:4000/download \
   -o video.mp4
 ```
 
+#### `GET /download-direct`
+Resolve and stream a download using a simple hyperlink (used by the web UI).
+```bash
+curl -L "http://127.0.0.1:4000/download-direct?url=https://www.instagram.com/reel/DQYtKh3DMQY/" -o video.mp4
+```
+
 #### `GET /proxy`
 Stream pre-resolved video URL.
 ```bash
@@ -113,6 +130,7 @@ curl -L -X POST https://<random>.ngrok-free.app/download \
 instagram-video-downloader/
 ├── src/
 │   └── server.ts          # Main Express server
+├── public/                # Static web UI (HTML, CSS, JS)
 ├── package.json           # Node dependencies
 ├── tsconfig.json         # TypeScript config
 ├── Dockerfile            # Docker configuration
@@ -146,6 +164,7 @@ docker stop instagram-api && docker rm instagram-api
 ### Notes
 - Works with public Instagram posts/reels without login
 - For private posts, you may need to provide Instagram credentials
+- Frontend uses the API internally; any API key/credential handling should stay server-side
 - Respect Instagram's terms of service and copyright laws
 - Video URLs may expire after some time
 - Docker image includes yt-dlp for video extraction

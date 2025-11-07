@@ -9,10 +9,14 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { access } from 'node:fs/promises'
 import { constants as fsConstants } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 
 const execFileAsync = promisify(execFile)
 const PORT = Number(process.env.PORT || 4000)
 const PYTHON_ENV = process.env.PYTHON || 'python3'
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
 const app = express()
@@ -20,6 +24,7 @@ const app = express()
 app.use(cors())
 app.use(express.json({ limit: '1mb' }))
 app.use(pinoHttp({ logger }))
+app.use(express.static(join(__dirname, '../public')))
 
 const ResolveBody = z.object({ url: z.string().url() })
 
@@ -65,19 +70,19 @@ async function runYtDlpJson(instagramUrl: string): Promise<any> {
 
 async function extractWithYtdlp(instagramUrl: string) {
 	const info = await runYtDlpJson(instagramUrl)
-	const formats = Array.isArray(info.formats) ? info.formats : []
+	const formats = (Array.isArray(info.formats) ? info.formats : []) as any[]
 	const withAudio = formats.filter(
-		(f) => f.vcodec && f.vcodec !== 'none' && f.acodec && f.acodec !== 'none'
+		(f: any) => f.vcodec && f.vcodec !== 'none' && f.acodec && f.acodec !== 'none'
 	)
-	const progressive = withAudio.filter((f) => f.ext === 'mp4' || f.ext === 'webm')
-	const sorted = (progressive.length ? progressive : withAudio).sort((a, b) => {
+	const progressive = withAudio.filter((f: any) => f.ext === 'mp4' || f.ext === 'webm')
+	const sorted = (progressive.length ? progressive : withAudio).sort((a: any, b: any) => {
 		const heightDiff = (b.height || 0) - (a.height || 0)
 		if (heightDiff !== 0) return heightDiff
 		return (b.tbr || 0) - (a.tbr || 0)
 	})
 	let best: any | null = sorted[0] || null
 	if (!best) {
-		const fallback = formats.find((f) => f.vcodec && f.vcodec !== 'none')
+		const fallback = formats.find((f: any) => f.vcodec && f.vcodec !== 'none')
 		if (fallback) best = fallback
 	}
 	const directUrl = typeof info.url === 'string' && info.url.startsWith('http') ? info.url : best?.url
@@ -126,6 +131,34 @@ app.post('/download', async (req: Request, res: Response) => {
 		if (!info?.video_url) return res.status(404).json({ error: 'Could not extract video URL' })
 
 		const upstream = await undiciRequest(info.video_url, {
+			headers: {
+				'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+				'Accept': '*/*'
+			}
+		})
+		if (upstream.statusCode >= 400) {
+			return res.status(502).json({ error: 'Upstream error', status: upstream.statusCode })
+		}
+
+		res.setHeader('Content-Type', 'video/mp4')
+		res.setHeader('Content-Disposition', `attachment; filename="video.mp4"`)
+		if (upstream.headers['content-length']) res.setHeader('Content-Length', String(upstream.headers['content-length']))
+
+		upstream.body.pipe(res)
+	} catch (err: any) {
+		return res.status(500).json({ error: 'Download error', message: String(err?.message || err) })
+	}
+})
+
+app.get('/download-direct', async (req: Request, res: Response) => {
+	const url = typeof req.query.url === 'string' ? req.query.url : ''
+	if (!url) return res.status(400).json({ error: 'Missing url query parameter' })
+	try {
+		const info = await extractWithYtdlp(url)
+		const downloadUrl = info?.video_url
+		if (!downloadUrl) return res.status(404).json({ error: 'Could not extract video URL' })
+
+		const upstream = await undiciRequest(downloadUrl, {
 			headers: {
 				'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
 				'Accept': '*/*'
